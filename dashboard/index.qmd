@@ -8,28 +8,16 @@ format:
     nav-buttons:
       - text: amitlad.com
         href: https://amitlad.com
+    # Quarto's dashboard scripts call jQuery (the sidebar fires jQuery events
+    # when it opens or closes) but don't load it. DataTables also needs it.
+    # The tables use DataTables' Bootstrap 5 styling, so they follow the light
+    # and dark themes. Same tables as the FCA Register dashboard.
     include-in-header:
-      # DataTables (with its Bootstrap 5 styling and the Scroller extension,
-      # which draws only the rows in view) for the Changes and People tables.
-      # It needs jQuery, which also handles the calls Quarto's sidebar code
-      # (from bslib) makes to tell Shiny when the sidebar opens or closes.
-      # Versions are pinned so the site only changes when the dashboard does.
       text: |
-        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/datatables.net-bs5@2.1.8/css/dataTables.bootstrap5.min.css">
-        <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/datatables.net-scroller-bs5@2.4.3/css/scroller.bootstrap5.min.css">
-        <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
-        <script src="https://cdn.jsdelivr.net/npm/datatables.net@2.1.8/js/dataTables.min.js"></script>
-        <script src="https://cdn.jsdelivr.net/npm/datatables.net-bs5@2.1.8/js/dataTables.bootstrap5.min.js"></script>
-        <script src="https://cdn.jsdelivr.net/npm/datatables.net-scroller@2.4.3/js/dataTables.scroller.min.js"></script>
-        <script src="https://cdn.jsdelivr.net/npm/datatables.net-scroller-bs5@2.4.3/js/scroller.bootstrap5.min.js"></script>
-        <style>
-          .dt-card .dt-note { font-size: 0.85rem; opacity: 0.8; margin-bottom: 4px; }
-          .dt-card table.dataTable { table-layout: fixed; margin: 0 !important; }
-          .dt-card table.dataTable th, .dt-card table.dataTable td { text-align: left !important; }
-          /* Scroller needs every row the same height, so cells stay on one line. */
-          .dt-card table.dataTable tbody td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-          .dt-card table.dataTable thead th { white-space: normal; word-break: normal; overflow-wrap: normal; vertical-align: bottom; }
-        </style>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js" integrity="sha256-/JqT3SQfawRcv/BIHPThkBvs0OEvtFFmqPF/lYI/Cxo=" crossorigin="anonymous"></script>
+        <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/datatables.net-bs5/2.1.8/dataTables.bootstrap5.min.css" integrity="sha512-9d9bjYZUo25k3MPAMpx+OUyvGQcbJe8qGOUJilgowXEPc0lNCVoe+zHZX8HszzkDJEUynZeF648jP9JLX1Pi7A==" crossorigin="anonymous">
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/datatables.net/2.1.8/dataTables.min.js" integrity="sha512-aB+KD1UH6xhwz0ZLqIGK+if/B83XzgnFzDJtf195axOEqurA7ahWCpl8wgXWVfcMslhnmYigAjYXShrJSlxgWg==" crossorigin="anonymous"></script>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/datatables.net-bs5/2.1.8/dataTables.bootstrap5.min.js" integrity="sha512-Cwi0jz7fz7mrX990DlJ1+rmiH/D9/rjfOoEex8C9qrPRDDqwMPdWV7pJFKzhM10gAAPlufZcWhfMuPN699Ej0w==" crossorigin="anonymous"></script>
 ---
 
 # {.sidebar}
@@ -111,7 +99,7 @@ viewof recentDays = {
 }
 ```
 
-Filters apply to every page. Data comes from daily snapshots of the IFoA public directory.
+Filters apply to every page. Data comes from snapshots of the IFoA public directory: daily until November 2026, weekly from 29 November 2026.
 
 ```{ojs}
 dataDownload = {
@@ -195,17 +183,23 @@ viewof changeTypes = Inputs.checkbox(["Gained", "Relinquished"], {value: ["Gaine
 
 ```{ojs}
 //| title: Recent changes
-changesTable = dataTableCard(
-  dtColumns(
-    ["date", "change", "first_name", "last_name", "certificate", "since", "fellow", "qualification_year"],
-    {
-      date: "Seen on", change: "Change", first_name: "First name", last_name: "Surname",
-      certificate: "Certificate", since: "Previous snapshot", fellow: "Fellowship", qualification_year: "Qualified"
-    },
-    // Same widths as the People table; the last column takes any spare width.
-    {...tableColumnWidths, qualification_year: undefined}
-  ),
-  {order: [[0, "desc"]]}
+dataTable(
+  changeSearch.filter(d => changeTypes.includes(d.change)),
+  [
+    dateColumn("date", "Seen on"),
+    textColumn("change", "Change"),
+    textColumn("first_name", "First name"),
+    textColumn("last_name", "Surname"),
+    textColumn("certificate", "Certificate"),
+    dateColumn("since", "Previous snapshot"),
+    textColumn("fellow", "Fellowship"),
+    textColumn("qualification_year", "Qualified")
+  ],
+  invalidation,
+  {
+    order: [[0, "desc"]],
+    language: {info: `Showing _START_ to _END_ of _TOTAL_ changes in the last ${recentDays} days`}
+  }
 )
 ```
 
@@ -229,7 +223,16 @@ viewof peopleOptions = {
 
 ```{ojs}
 //| title: Certificate holders
-peopleTable = dataTableCard(dtColumns(peopleColumns, peopleHeader, tableColumnWidths), {order: [[1, "asc"]]})
+dataTable(
+  peopleRows,
+  peopleColumns.map(field => {
+    const column = {first_date: dateColumn, last_date: dateColumn, current: yesNoColumn,
+                    cera: yesNoColumn, regulatory_record: yesNoColumn}[field] ?? textColumn;
+    return column(field, peopleHeader[field]);
+  }),
+  invalidation,
+  {order: [[1, "asc"], [0, "asc"]]}
+)
 ```
 
 # About the data
@@ -239,9 +242,9 @@ peopleTable = dataTableCard(dtColumns(peopleColumns, peopleHeader, tableColumnWi
 ### Column {width="60%"}
 
 ::: {.card title="How the data is collected"}
-Each day, a GitHub Actions workflow searches the [IFoA public directory](https://my.actuaries.org.uk) for Fellows holding each type of practising certificate and saves the results. This dashboard combines those snapshots.
+Each week (each day until November 2026), a GitHub Actions workflow searches the [IFoA public directory](https://my.actuaries.org.uk) for Fellows holding each type of practising certificate and saves the results. This dashboard combines those snapshots.
 
-- **Holding a certificate.** A certificate counts as held from the first snapshot it appears in. It counts as relinquished only once it has been missing from at least 3 successful snapshots spanning more than 30 days, so a brief drop-out from the directory isn't counted as a change.
+- **Holding a certificate.** A certificate counts as held from the first snapshot it appears in. Since 29 November 2026, it counts as relinquished on the first snapshot it's missing from. Before then it counted as relinquished only once it had been missing from at least 3 successful snapshots spanning more than 30 days, since the daily snapshots often missed people for a day or two.
 - **Dates of changes** are the first snapshot that shows the change. After a gap in the data, the change could have happened at any time during the gap.
 - **CERA** counts anyone shown as CERA in any snapshot. The directory used since 2026 rarely shows CERA, so people who became CERA or first appeared since then are undercounted.
 - **Qualification year** is the year shown with the Fellow's status in the directory.
@@ -257,12 +260,13 @@ Each day, a GitHub Actions workflow searches the [IFoA public directory](https:/
   const gaps = snapshots.slice(1)
     .map((end, i) => ({start: snapshots[i], end}))
     .filter(d => d.end - d.start > 14 * 86400000);
-  return html`<table class="table table-sm">
-    <thead><tr><th>Last snapshot before</th><th>Next snapshot</th><th>Days</th></tr></thead>
-    <tbody>${gaps.map(d => html`<tr>
-      <td>${formatDate(d.start)}</td><td>${formatDate(d.end)}</td><td>${Math.round((d.end - d.start) / 86400000)}</td>
-    </tr>`)}</tbody>
-  </table>`;
+  return dataTable(
+    gaps.map(d => ({...d, days: Math.round((d.end - d.start) / 86400000)})),
+    [dateColumn("start", "Last snapshot before"), dateColumn("end", "Next snapshot"), textColumn("days", "Days")],
+    invalidation,
+    // Only a handful of rows, so no page controls.
+    {paging: false, layout: {topStart: null, topEnd: null, bottomStart: null, bottomEnd: null}, language: {emptyTable: "No gaps over 14 days"}}
+  );
 }
 ```
 
@@ -389,7 +393,7 @@ statBox = function(icon, label, value, note) {
 scrapeStatus = {
   // Checked when the page is viewed, so an old copy of the site still shows that it's out of date.
   const daysOld = Math.floor((Date.now() - latest) / day);
-  return daysOld > 3
+  return daysOld > 8
     ? html`<span style="color: ${dark ? "#fab219" : "#9a6700"};">⚠ ${daysOld} days ago</span>`
     : html`<span style="color: ${dark ? "#0ca30c" : "#006300"};">✓ Up to date</span>`;
 }
@@ -397,114 +401,116 @@ scrapeStatus = {
 
 ```{ojs}
 //| classes: d-none
-tableColumnWidths = {
-  // Column widths shared by the Changes and People tables so matching columns line up.
-  return {
-    date: 110, change: 110, first_name: 185, last_name: 140, certificate: 160, first_date: 110,
-    last_date: 110, since: 140, current: 70, fellow: 95, qualification_year: 85, cera: 60
-  };
+// The tables are DataTables (loaded in the page header), drawn one page at a
+// time so the long tables stay quick. The dashboard's own inputs do the
+// filtering, so the table has no search box of its own. Sorting by a column
+// sorts every filtered row, not just the page shown. Same as the FCA Register
+// dashboard; options (eg the starting order) are added to the defaults.
+dataTable = (rows, columns, invalidation, options = {}) => {
+  const table = document.createElement("table");
+  table.className = "table table-sm table-striped table-hover w-100";
+  const container = html`<div class="dashboard-table">
+    <style>
+      /* Smaller cells so long names fit. */
+      .dashboard-table table.dataTable td, .dashboard-table table.dataTable th { font-size: 13px; }
+      .dashboard-table .dt-length, .dashboard-table .dt-info, .dashboard-table .dt-paging { font-size: 13px; }
+      /* Quarto's dashboard styles turn Bootstrap rows into plain blocks, so
+         lay out the controls above the table here: page size and row count
+         on the left, page buttons on the right, wrapping when narrow. */
+      .dashboard-table .dt-container > .row:first-child { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; row-gap: 0.5rem; }
+      .dashboard-table .dt-layout-start, .dashboard-table .dt-layout-end { width: auto; flex: 0 0 auto; display: flex; align-items: center; }
+      .dashboard-table .dt-layout-start { justify-content: flex-start !important; gap: 1.5rem; }
+      /* Keep the column names in view while scrolling through a page. */
+      .dashboard-table table.dataTable thead > tr > th { position: sticky; top: 0; z-index: 1; background: var(--bs-body-bg); }
+      .dashboard-table table.dataTable th, .dashboard-table table.dataTable td { text-align: left !important; }
+    </style>
+    ${table}
+  </div>`;
+  const {language, ...rest} = options;
+  const dt = new window.DataTable(table, {
+    data: rows,
+    columns,
+    // Keep the order the rows are given in until a column is clicked.
+    order: [],
+    deferRender: true,
+    searching: false,
+    autoWidth: false,
+    pageLength: 50,
+    lengthMenu: [25, 50, 100, 250],
+    // Row count and page buttons go above the table, so they're in view
+    // without scrolling to the bottom of the card.
+    layout: {
+      topStart: ["pageLength", "info"],
+      topEnd: "paging",
+      bottomStart: null,
+      bottomEnd: null
+    },
+    ...rest,
+    language: {
+      info: "Showing _START_ to _END_ of _TOTAL_ rows",
+      infoEmpty: "No rows",
+      emptyTable: "No rows match the filters",
+      lengthMenu: "_MENU_ rows per page",
+      ...language
+    }
+  });
+  // DataTables fits as many page buttons as the width allows, and the table
+  // is set up before it is on screen (or while its page is hidden), so redraw
+  // the current page whenever its width changes.
+  let lastWidth = 0;
+  const observer = new ResizeObserver(([entry]) => {
+    const width = Math.round(entry.contentRect.width);
+    if (width > 0 && width !== lastWidth) {
+      lastWidth = width;
+      dt.draw(false);
+    }
+  });
+  observer.observe(container);
+  // The cell redraws the table when a filter changes, so free the old one.
+  invalidation.then(() => {
+    observer.disconnect();
+    dt.destroy();
+  });
+  return container;
 }
 ```
 
 ```{ojs}
 //| classes: d-none
-// Swaps new rows into the existing tables when the filters change, rather than rebuilding them.
-changesTable.setRows(
-  changeSearch.filter(d => changeTypes.includes(d.change)),
-  // Count shown here rather than in the search box, so it reflects the Show options too.
-  rows => `${rows.length.toLocaleString()} changes in the last ${recentDays} days`
+// DataTables writes the cells as HTML, so text is escaped first.
+escapeHtml = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
+  ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]
 )
 ```
 
 ```{ojs}
 //| classes: d-none
-peopleTable.setRows(peopleRows, rows => `${rows.length.toLocaleString()} records`)
+textColumn = (data, title) => ({
+  data,
+  title,
+  defaultContent: "",
+  render: (value, type) => type === "display" ? escapeHtml(value) : value
+})
 ```
 
 ```{ojs}
 //| classes: d-none
-dtColumns = function(fields, header, widths) {
-  // DataTables column definitions. Dates show formatted but sort by time; true/false shows as Yes/No.
-  const date = (d, type) => d == null ? "" : type === "display" || type === "filter" ? formatDate(d) : +d;
-  const yesNo = d => d ? "Yes" : "No";
-  const render = {
-    date, since: date, first_date: date, last_date: date,
-    current: yesNo, cera: yesNo, regulatory_record: yesNo
-  };
-  // Widths become shares of the table so it always fits its card; a column without one gets 120px worth.
-  const total = d3.sum(fields, field => widths[field] ?? 120);
-  return fields.map(field => ({
-    data: field,
-    title: header[field],
-    width: `${(100 * (widths[field] ?? 120) / total).toFixed(2)}%`,
-    render: render[field] ?? null
-  }));
-}
+// Shown as "13 Nov 2026", but sorted by the date underneath.
+dateColumn = (data, title) => ({
+  data,
+  title,
+  defaultContent: "",
+  render: (value, type) => value == null ? "" : type === "display" ? formatDate(value) : +value
+})
 ```
 
 ```{ojs}
 //| classes: d-none
-dataTableCard = function(columns, options = {}) {
-  // A DataTable that fills its card. It is built once; setRows(rows, note) swaps in new rows and
-  // updates the note above the table. Scroller draws only the rows in view, and resizing the card
-  // resizes the scrolling area instead of rebuilding the table.
-  const outer = document.createElement("div");
-  outer.className = "dt-card";
-  outer.style.cssText = "position: relative; width: 100%; height: 260px;";
-  const inner = document.createElement("div");
-  inner.style.cssText = "position: absolute; inset: 0;";
-  const note = document.createElement("div");
-  note.className = "dt-note";
-  const table = document.createElement("table");
-  table.className = "table table-sm table-hover";
-  table.style.width = "100%";
-  inner.append(note, table);
-  outer.append(inner);
-
-  let api = null;
-  let pending = [];
-  outer.setRows = (rows, describe) => {
-    note.textContent = describe(rows);
-    pending = rows;
-    if (api) api.clear().rows.add(rows).draw();
-  };
-
-  let frame;
-  const observer = new ResizeObserver(([entry]) => {
-    cancelAnimationFrame(frame);
-    frame = requestAnimationFrame(() => {
-      const height = Math.max(260, Math.floor(entry.contentRect.height) - 4);
-      outer.style.height = `${height}px`;
-      const body = inner.querySelector(".dt-scroll-body");
-      // Skip while the page is hidden; this runs again when it's shown.
-      if (!api || !body || entry.contentRect.width === 0) return;
-      const top = body.getBoundingClientRect().top - inner.getBoundingClientRect().top;
-      body.style.height = body.style.maxHeight = `${Math.max(100, height - top)}px`;
-      api.columns.adjust();
-      api.scroller.measure();
-    });
-  });
-
-  (function attach() {
-    // DataTables measures the page when it starts, so wait until the table is on the page.
-    if (!outer.isConnected) return requestAnimationFrame(attach);
-    api = new DataTable(table, {
-      columns,
-      data: pending,
-      autoWidth: false,
-      deferRender: true,
-      scroller: true,
-      scrollY: 200,
-      searching: false,
-      // Filtering and counts are done by the dashboard's own inputs, so hide DataTables' controls.
-      layout: {topStart: null, topEnd: null, bottomStart: null, bottomEnd: null},
-      language: {emptyTable: "No matching records"},
-      ...options
-    });
-    observer.observe(outer.closest(".cell-output") ?? outer);
-  })();
-  return outer;
-}
+yesNoColumn = (data, title) => ({
+  data,
+  title,
+  render: (value, type) => type === "display" ? (value ? "Yes" : "No") : value ? 1 : 0
+})
 ```
 
 ```{ojs}
