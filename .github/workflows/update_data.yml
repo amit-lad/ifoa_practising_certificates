@@ -1,11 +1,13 @@
 name: update_data
 
-# Scrape the directory and rebuild the database, daily or on demand. Netlify
+# Scrape the directory and rebuild the database, weekly or on demand. Netlify
 # renders the dashboard when the new data is pushed to main. If the database
-# changed, email the changes (see "Change emails" in the README).
+# changed since the last run, email the changes (see "Change emails" in the
+# README).
 on:
   schedule:
-    - cron: "0 3 * * *"
+    # 03:00 UTC every Sunday (03:00 GMT, 04:00 BST).
+    - cron: "0 3 * * 0"
   workflow_dispatch:
 
 # A run started by hand waits for a scheduled one, so the two never push at once.

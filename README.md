@@ -1,10 +1,10 @@
 # ifoa_practising_certificates
 
-A dashboard of IFoA practising certificate holders over time. Each day the [IFoA public directory](https://my.actuaries.org.uk) is searched for Fellows holding each type of practising certificate, and the snapshots are combined into one record per spell of holding a certificate. The [Quarto dashboard](https://quarto.org/docs/dashboards/) filters the data in the browser (Observable JS), so the site is fully static.
+A dashboard of IFoA practising certificate holders over time. Each week the [IFoA public directory](https://my.actuaries.org.uk) is searched for Fellows holding each type of practising certificate, and the snapshots are combined into one record per spell of holding a certificate. The [Quarto dashboard](https://quarto.org/docs/dashboards/) filters the data in the browser (Observable JS), so the site is fully static.
 
 ## How it runs
 
-- **GitHub Actions updates the data.** The `update_data` workflow runs `update_data.R` daily (and on demand from the Actions tab). It scrapes the directory, rebuilds the database and commits any changes to `main`. If the database changed, it emails a summary (see [Change emails](#change-emails)). If the scrape finds no one, the workflow fails without committing anything.
+- **GitHub Actions updates the data.** The `update_data` workflow runs `update_data.R` early every Sunday morning, at 03:00 UTC (and on demand from the Actions tab). It scrapes the directory, rebuilds the database and commits any changes to `main`. If the database changed since the last run, it emails a summary (see [Change emails](#change-emails)). If any search fails, or the scrape finds no one, the workflow fails without committing anything.
 - **GitHub Actions also runs the tests.** The `tests` workflow runs them on every pull request, and on pushes that change the R code, tests or packages.
 - **Netlify renders the site.** Each push to `main` triggers a Netlify build (`netlify.toml`), which installs Quarto, renders `dashboard/` and publishes `dashboard/_site/`. The dashboard has no R code, so the build needs only Quarto. The rendered site is not committed.
 
@@ -18,7 +18,7 @@ R/                   Functions used by update_data.R
   database.R         Combine snapshots into spells; write the outputs
   changes.R          Compare the database before and after; write the email
 data/
-  raw/               One snapshot per day: raw_results_<date>.rds
+  raw/               One snapshot per run (daily until Nov 2026): raw_results_<date>.rds
   database/          certificate_database.rds (spells) and snapshot_dates.rds
 dashboard/
   index.qmd          The dashboard
@@ -28,7 +28,7 @@ tests/
   testthat.R         Run the tests
   testthat/          Tests for the spell logic and the scraper
 netlify.toml         Netlify settings
-.github/workflows/   update_data (daily) and tests
+.github/workflows/   update_data (weekly) and tests
 ```
 
 ## Requirements
@@ -50,7 +50,7 @@ From the repository root:
 Rscript update_data.R
 ```
 
-This needs **network access** to `my.actuaries.org.uk`. If a search fails, it's retried and then skipped, and the snapshot is saved without those people. If every search finds no one, the script stops with an error and saves nothing, since that means the directory is down or has changed.
+This needs **network access** to `my.actuaries.org.uk`. Each search is retried up to 3 times. If one still fails, the script stops with an error and saves nothing, since a partial snapshot would count everyone it missed as relinquishing their certificate. It also stops if every search finds no one, since that means the directory is down or has changed.
 
 To rebuild the database from the existing snapshots without scraping:
 
@@ -62,7 +62,7 @@ If the database changed, either command also writes an email listing the changes
 
 ### How the database is built
 
-`data/database/certificate_database.rds` has one row per spell of holding a certificate, and `data/database/snapshot_dates.rds` lists the dates with a successful scrape. A certificate only counts as relinquished once it has been missing from at least 3 successful snapshots spanning more than 30 days, so partial scrapes and brief drop-outs from the directory aren't counted as changes. Days with no snapshot, including empty snapshots saved before the scrape started failing on them, are treated as missing data, not as everyone leaving.
+`data/database/certificate_database.rds` has one row per spell of holding a certificate, and `data/database/snapshot_dates.rds` lists the dates with a successful scrape. From the first weekly snapshot (29 November 2026), a certificate counts as relinquished on the first successful snapshot its holder is missing from, and a new spell starts if they reappear. The daily snapshots before then often missed people for a day or two, so for those a certificate only counts as relinquished once it has been missing from at least 3 successful snapshots spanning more than 30 days. Days with no snapshot, including empty snapshots saved before the scrape started failing on them, are treated as missing data, not as everyone leaving.
 
 ## Render and view the site locally
 
@@ -88,12 +88,12 @@ Rscript tests/testthat.R
 
 ## Change emails
 
-When the database changes, the `update_data` workflow emails a summary of what changed since the last successful scrape, with a link to the [dashboard](https://practising-certificates.dashboards.amitlad.com/):
+When the database changes, the `update_data` workflow emails every change since the last run, with a link to the [dashboard](https://practising-certificates.dashboards.amitlad.com/):
 - **Gained:** certificates that are new in the database.
-- **Relinquished:** certificates that now count as relinquished. Because that needs at least 3 snapshots and 30 days, these people were last seen some time ago.
+- **Relinquished:** certificates whose holders are missing from this run's snapshot.
 - **Other changes:** a holder's fellowship, qualification year, CERA status or regulatory record changed.
 
-Days with no changes send nothing.
+Runs with no changes send nothing. A run started by hand between the weekly runs takes its own email, so the next weekly email covers only the changes after it.
 
 The email is sent through Gmail. To set it up:
 

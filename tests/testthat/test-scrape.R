@@ -48,3 +48,31 @@ test_that("every certificate has a search value", {
   expect_false(anyNA(certificates$form_option))
   expect_true("With-Profits Actuary" %in% certificates$form_option)
 })
+
+test_that("a failed search stops the scrape", {
+  failed <- \(reason) stop(reason, call. = FALSE)
+
+  expect_error(
+    check_search_response(list(d = list(Success = FALSE)), failed),
+    "didn't report success"
+  )
+  expect_error(check_search_response(NULL, failed), "didn't report success")
+  expect_error(
+    check_search_response(
+      list(d = list(Success = TRUE, Results = "x")),
+      failed
+    ),
+    "weren't a list"
+  )
+})
+
+test_that("a successful search can find no one", {
+  failed <- \(reason) stop(reason, call. = FALSE)
+
+  expect_no_error(
+    check_search_response(
+      list(d = list(Success = TRUE, Results = list())),
+      failed
+    )
+  )
+})

@@ -21,7 +21,8 @@ read_database <- function(dir = "data/database") {
 #'
 #' @returns A list of tibbles:
 #'   - `gained`: spells that are new.
-#'   - `relinquished`: spells that were current and now count as relinquished.
+#'   - `relinquished`: spells that were current and now aren't, because the
+#'     holder is missing from the latest snapshot.
 #'   - `details`: spells whose fellowship, qualification year, CERA or
 #'     regulatory record changed, one row per change.
 #'   - `removed`: spells that are no longer in the database. This only happens
@@ -110,13 +111,7 @@ change_email <- function(changes, old_dates, new_dates) {
         Certificate = label(relinquished$certificate),
         `Last seen` = format_date(relinquished$last_date)
       ))
-      str_c(
-        "<h2>Relinquished</h2>",
-        "<p>A certificate counts as relinquished once its holder has been ",
-        "missing from at least 3 snapshots spanning more than 30 days, so ",
-        "these people were last seen some time ago.</p>",
-        table
-      )
+      str_c("<h2>Relinquished</h2>", table)
     },
     if (nrow(changes$details) > 0) {
       details <- in_dashboard_order(changes$details)
@@ -144,7 +139,7 @@ change_email <- function(changes, old_dates, new_dates) {
     "<html><body style=\"font-family:sans-serif;\">",
     "<p>Changes found in the ",
     "<a href=\"https://my.actuaries.org.uk\">IFoA public directory</a> on ",
-    format_date(max(new_dates)), ", since the last successful scrape on ",
+    format_date(max(new_dates)), ", since the last run on ",
     format_date(max(old_dates)), ". See all the data on the ",
     dashboard_link, ".</p>",
     str_c(sections, collapse = ""),

@@ -1,4 +1,4 @@
-# Combine the daily snapshots into one record per spell of holding a
+# Combine the snapshots into one record per spell of holding a
 # practising certificate.
 
 #' Read every snapshot in `dir`
@@ -29,17 +29,27 @@ snapshot_dates <- function(snapshots) {
     pull(date)
 }
 
+# The first weekly snapshot. Daily snapshots before it often missed people
+# for a day or two, so a gap only counts as relinquishing a certificate if it
+# meets the thresholds below. From this date, missing from one snapshot does.
+immediate_lapse_from <- as.Date("2026-11-29")
+
 #' One record per spell of holding a certificate
 #'
-#' A certificate counts as relinquished only once its holder has been missing
-#' from at least `missing_snapshots` consecutive successful snapshots,
-#' spanning more than `missing_days` days. This stops partial scrapes and
-#' listings that briefly drop out of the directory creating false leavers and
-#' joiners. A new spell starts when someone reappears after such a gap.
+#' A certificate counts as relinquished on the first successful snapshot on
+#' or after `immediate_from` that its holder is missing from. Before then, it
+#' counts as relinquished only once its holder has been missing from at least
+#' `missing_snapshots` consecutive successful snapshots, spanning more than
+#' `missing_days` days, so partial daily scrapes and listings that briefly
+#' dropped out of the directory don't create false leavers and joiners. A new
+#' spell starts when someone reappears after such a gap.
 #'
 #' Details that can change during a spell (eg CERA) are taken from its last
 #' snapshot.
-build_spells <- function(snapshots, missing_snapshots = 3, missing_days = 30) {
+build_spells <- function(snapshots,
+                         immediate_from = immediate_lapse_from,
+                         missing_snapshots = 3,
+                         missing_days = 30) {
   dates <- snapshot_dates(snapshots)
   n_dates <- length(dates)
 
@@ -47,8 +57,12 @@ build_spells <- function(snapshots, missing_snapshots = 3, missing_days = 30) {
     mutate(snapshot_index = match(date, dates)) |>
     arrange(first_name, last_name, certificate, date) |>
     mutate(
-      lapsed = snapshot_index - lag(snapshot_index) > missing_snapshots &
-        date - lag(date) > missing_days,
+      gap = snapshot_index - lag(snapshot_index) - 1,
+      # Missing from a snapshot since the cutoff, or for long enough before it.
+      missed_since_cutoff = gap > 0 &
+        dates[pmax(snapshot_index - 1, 1)] >= immediate_from,
+      lapsed = missed_since_cutoff |
+        (gap >= missing_snapshots & date - lag(date) > missing_days),
       spell = cumsum(is.na(lag(snapshot_index)) | lapsed),
       .by = c(first_name, last_name, certificate)
     ) |>
@@ -63,8 +77,10 @@ build_spells <- function(snapshots, missing_snapshots = 3, missing_days = 30) {
       first_date = dates[first_index],
       last_date = dates[last_index],
       # Not yet missing from enough snapshots to count as relinquished.
-      current = last_index >= n_dates - missing_snapshots |
-        max(dates) - last_date <= missing_days,
+      current = last_index == n_dates |
+        (max(dates) < immediate_from &
+          (last_index >= n_dates - missing_snapshots |
+            max(dates) - last_date <= missing_days)),
       # The change happened somewhere between these dates; wide windows mean
       # the scrape was down.
       joined_after = if_else(

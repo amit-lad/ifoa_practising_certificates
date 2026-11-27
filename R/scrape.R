@@ -20,9 +20,9 @@ empty_snapshot <- tibble(
 #' Search the directory for every certificate type
 #'
 #' @param date Date to record against the results.
-#' @returns One row per person and certificate list found. Searches that fail
-#'   return no rows, so one failure doesn't stop the scrape;
-#'   `build_spells()` allows for snapshots with missing people.
+#' @returns One row per person and certificate list found. If any search
+#'   fails, it stops with an error instead, since a partial snapshot would
+#'   count everyone it missed as relinquishing their certificate.
 scrape_directory <- function(date = Sys.Date()) {
   # The API caps results per search, so split each search by first name.
   first_name_ranges <- c(
@@ -50,6 +50,14 @@ save_snapshot <- function(snapshot, date, dir = "data/raw") {
 }
 
 search_directory <- function(first_name_range, form_option) {
+  failed <- function(reason) {
+    stop(
+      "The search for ", form_option, " (first names ", first_name_range,
+      ") failed: ", reason, ". No snapshot was saved.",
+      call. = FALSE
+    )
+  }
+
   response <- tryCatch(
     request(api_url) |>
       req_body_json(search_body(first_name_range, form_option)) |>
@@ -57,24 +65,36 @@ search_directory <- function(first_name_range, form_option) {
       req_user_agent("ifoa_practising_certificates (R httr2)") |>
       req_retry(max_tries = 3) |>
       req_perform(),
-    error = \(e) NULL
+    error = \(e) failed(conditionMessage(e))
   )
-  if (is.null(response)) {
-    return(empty_snapshot)
-  }
 
   body <- tryCatch(
     resp_body_json(response, check_type = FALSE),
-    error = \(e) NULL
+    error = \(e) failed("the response wasn't JSON")
   )
+  check_search_response(body, failed)
+
+  # A successful search can find no one.
   results <- body$d$Results
-  if (!isTRUE(body$d$Success) || !is.list(results) || length(results) == 0) {
+  if (length(results) == 0) {
     return(empty_snapshot)
   }
 
   results |>
     map(result_to_row) |>
     list_rbind()
+}
+
+# Calls `failed()` with the reason if the API didn't report success.
+check_search_response <- function(body, failed) {
+  if (!isTRUE(body$d$Success)) {
+    failed("the API didn't report success")
+  }
+  results <- body$d$Results
+  if (!is.null(results) && !is.list(results)) {
+    failed("the API's results weren't a list")
+  }
+  invisible(body)
 }
 
 search_body <- function(first_name_range, form_option) {

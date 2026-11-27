@@ -77,6 +77,56 @@ test_that("a long-finished spell records when the holder left", {
   expect_equal(spells$left_before, days[41])
 })
 
+# Weekly snapshots, from the cutoff for relinquishing immediately.
+weeks <- seq(as.Date("2026-11-29"), by = "week", length.out = 10)
+
+weekly_ann_spells <- function(...) {
+  bind_rows(person(days), everyone(c(days, weeks)), ...) |>
+    build_spells(immediate_from = weeks[1]) |>
+    filter(first_name == "Ann", first_date >= weeks[1] | last_date >= weeks[1])
+}
+
+test_that("from the cutoff, missing from one snapshot ends a spell", {
+  spells <- weekly_ann_spells(person(weeks[-5]))
+
+  expect_equal(nrow(spells), 2)
+  expect_equal(spells$last_date[1], weeks[4])
+  expect_equal(spells$left_before[1], weeks[5])
+  expect_false(spells$current[1])
+  expect_equal(spells$first_date[2], weeks[6])
+  expect_true(spells$current[2])
+})
+
+test_that("from the cutoff, missing from the latest snapshot is leaving", {
+  spells <- weekly_ann_spells(person(weeks[1:9]))
+
+  expect_false(spells$current)
+  expect_equal(spells$last_date, weeks[9])
+  expect_equal(spells$left_before, weeks[10])
+})
+
+test_that("short gaps before the cutoff still don't end a spell", {
+  # Missing for 10 days before the cutoff, then seen weekly.
+  spells <-
+    bind_rows(person(c(days[-(30:39)], weeks)), everyone(c(days, weeks))) |>
+    build_spells(immediate_from = weeks[1]) |>
+    filter(first_name == "Ann")
+
+  expect_equal(nrow(spells), 1)
+  expect_true(spells$current)
+})
+
+test_that("someone missing at the cutoff leaves at the first weekly snapshot", {
+  # Last seen 5 days before the cutoff: too soon to count under the old rule.
+  spells <-
+    bind_rows(person(days[1:86]), everyone(c(days, weeks[1]))) |>
+    build_spells(immediate_from = weeks[1]) |>
+    filter(first_name == "Ann")
+
+  expect_false(spells$current)
+  expect_equal(spells$left_before, days[87])
+})
+
 test_that("joined_after is the snapshot before the first appearance", {
   spells <- ann_spells(person(days[10:91]))
 
